@@ -1,0 +1,118 @@
+{
+  "bundle": {
+    "name": "long_ta_delivery"
+  },
+  "sync": {
+    "exclude": [
+      "upload/**"
+    ]
+  },
+  "resources": {
+    "pipelines": {
+      "delivery": {
+        "name": "Long_Ta_Delivery_Transform",
+        "catalog": "workspace",
+        "schema": "long_ta_delivery",
+        "serverless": true,
+        "continuous": false,
+        "edition": "ADVANCED",
+        "libraries": [
+          {
+            "file": {
+              "path": "./transform.sql"
+            }
+          }
+        ]
+      }
+    },
+    "jobs": {
+      "delivery_job": {
+        "name": "Long_Ta_Delivery_Job",
+        "max_concurrent_runs": 1,
+        "parameters": [
+          {
+            "name": "run_date",
+            "default": "2026-12-01"
+          }
+        ],
+        "tasks": [
+          {
+            "task_key": "load_bronze",
+            "notebook_task": {
+              "notebook_path": "./load_bronze.py"
+            },
+            "max_retries": 0
+          },
+          {
+            "task_key": "transform_pipeline",
+            "depends_on": [
+              {
+                "task_key": "load_bronze"
+              }
+            ],
+            "pipeline_task": {
+              "pipeline_id": "${resources.pipelines.delivery.id}",
+              "full_refresh": false
+            }
+          },
+          {
+            "task_key": "quality_check",
+            "depends_on": [
+              {
+                "task_key": "transform_pipeline"
+              }
+            ],
+            "notebook_task": {
+              "notebook_path": "./quality_check.py"
+            },
+            "max_retries": 0
+          },
+          {
+            "task_key": "quality_gate",
+            "depends_on": [
+              {
+                "task_key": "quality_check"
+              }
+            ],
+            "condition_task": {
+              "op": "EQUAL_TO",
+              "left": "{{tasks.quality_check.values.quality_status}}",
+              "right": "PASS"
+            }
+          },
+          {
+            "task_key": "publish_report",
+            "depends_on": [
+              {
+                "task_key": "quality_gate",
+                "outcome": "true"
+              }
+            ],
+            "notebook_task": {
+              "notebook_path": "./publish_report.py"
+            },
+            "max_retries": 0
+          },
+          {
+            "task_key": "raise_alert",
+            "depends_on": [
+              {
+                "task_key": "quality_gate",
+                "outcome": "false"
+              }
+            ],
+            "notebook_task": {
+              "notebook_path": "./raise_alert.py"
+            },
+            "max_retries": 0
+          }
+        ]
+      }
+    }
+  },
+  "targets": {
+    "dev": {
+      "default": true
+    }
+  }
+}
